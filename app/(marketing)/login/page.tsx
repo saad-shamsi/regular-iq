@@ -1,0 +1,37 @@
+"use client";
+
+import Link from "next/link";
+import { Shield } from "lucide-react";
+import LoginForm from "@/components/auth/LoginForm";
+
+export default function LoginPage() {
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      <nav className="bg-white border-b border-gray-100">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-brand-600 rounded-lg flex items-center justify-center">
+              <Shield className="w-5 h-5 text-white" />
+            </div>
+            <span className="text-xl font-bold text-gray-900">RegularIQ</span>
+          </Link>
+        </div>
+      </nav>
+      <div className="flex-1 flex items-center justify-center py-12 px-4">
+        <div className="w-full max-w-md">
+          <div className="text-center mb-8">
+            <h1 className="text-2xl font-bold text-gray-900">Welcome back</h1>
+            <p className="text-gray-600 mt-2">Log in to your RegularIQ account</p>
+          </div>
+          <LoginForm />
+          <p className="text-center text-sm text-gray-500 mt-6">
+            Don&apos;t have an account?{" "}
+            <Link href="/signup" className="text-brand-600 font-medium hover:underline">
+              Sign up for free
+            </Link>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
