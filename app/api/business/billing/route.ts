@@ -30,6 +30,11 @@ export async function GET(req: NextRequest) {
       ? Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
       : null;
 
+    const status = String(business.subscriptionStatus || "").toLowerCase();
+    const billingActive =
+      Boolean(business.stripeSubscriptionId) ||
+      ["active", "trialing"].includes(status);
+
     return NextResponse.json({
       plan: business.plan || "starter",
       trialEndsAt: business.trialEndsAt || null,
@@ -37,7 +42,7 @@ export async function GET(req: NextRequest) {
       stripeSubscriptionId: business.stripeSubscriptionId || null,
       daysRemaining,
       isTrialActive,
-      billingActive: !!business.stripeSubscriptionId,
+      billingActive,
     });
   } catch (error) {
     console.error("Billing API error:", error);

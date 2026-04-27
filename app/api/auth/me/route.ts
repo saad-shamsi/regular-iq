@@ -18,9 +18,26 @@ export async function GET(req: NextRequest) {
     }
 
     let onboardingCompleted = false;
+    let subscriptionPlan = user.subscriptionPlan || null;
+    let subscriptionStatus = user.subscriptionStatus || null;
+    let subscriptionActive = Boolean(user.subscriptionActive);
+    let stripeSubscriptionId = user.stripeSubscriptionId || null;
+    let trialEndsAt = user.trialEndsAt || null;
+
     if (user.businessId) {
       const business = await Business.findById(user.businessId).lean();
-      onboardingCompleted = business?.onboardingCompleted || false;
+      if (business) {
+        onboardingCompleted = business.onboardingCompleted || false;
+        
+        // Fallback to business model if user model is empty
+        if (!subscriptionPlan) subscriptionPlan = business.plan || null;
+        if (!subscriptionStatus) subscriptionStatus = business.subscriptionStatus || null;
+        if (!subscriptionActive) {
+          subscriptionActive = ["active", "trialing"].includes(String(business.subscriptionStatus));
+        }
+        if (!stripeSubscriptionId) stripeSubscriptionId = business.stripeSubscriptionId || null;
+        if (!trialEndsAt) trialEndsAt = (business as any).trialEndsAt || null;
+      }
     }
 
     return NextResponse.json({
@@ -33,6 +50,11 @@ export async function GET(req: NextRequest) {
         phone: user.phone,
         personalAddress: user.personalAddress,
         onboardingCompleted,
+        subscriptionPlan,
+        subscriptionStatus,
+        subscriptionActive,
+        stripeSubscriptionId,
+        trialEndsAt,
       },
     });
   } catch (error) {

@@ -20,6 +20,10 @@ interface Document {
   entityName?: string;
   entityRole?: string;
   certificationName?: string;
+  aiValidated?: boolean;
+  validationStatus?: string;
+  issueDate?: string;
+  expiryDate?: string;
 }
 
 export default function DocumentVault() {
@@ -50,7 +54,7 @@ export default function DocumentVault() {
     formData.append("entityId", "general");
 
     try {
-      const res = await fetch("/api/documents/upload", {
+      const res = await fetch("/api/documents", {
         method: "POST",
         body: formData,
       });
@@ -126,10 +130,25 @@ export default function DocumentVault() {
               <CardContent className="p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex-1 min-w-0">
-                    <p className="font-medium text-gray-900 truncate">{doc.name}</p>
+                    <div className="flex items-center gap-2 mb-1">
+                      <p className="font-medium text-gray-900 truncate">{doc.name}</p>
+                      {doc.validationStatus === "valid" && (
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${doc.aiValidated ? 'bg-brand-100 text-brand-700' : 'bg-blue-100 text-blue-700'}`}>
+                          {doc.aiValidated ? "AI Verified" : "User Verified"}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-gray-500 mt-1">
                       {formatFileSize(doc.size)} • {new Date(doc.uploadedAt).toLocaleDateString()}
                     </p>
+                    
+                    {(doc.issueDate || doc.expiryDate) && (
+                      <div className="mt-2 text-xs text-slate-500 flex gap-3">
+                        {doc.issueDate && <span>Issued: <span className="font-medium text-slate-700">{new Date(doc.issueDate).toLocaleDateString()}</span></span>}
+                        {doc.expiryDate && <span>Expires: <span className="font-medium text-slate-700">{new Date(doc.expiryDate).toLocaleDateString()}</span></span>}
+                      </div>
+                    )}
+
                     <div className="mt-2 space-y-1 text-xs">
                       {doc.entityType === "employee" && (
                         <>

@@ -22,19 +22,12 @@ export default function BillingPanel() {
   const [data, setData] = useState<BillingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const currentPlan = useMemo(() => (data?.plan || "starter").toLowerCase(), [data?.plan]);
   const isTrialing = !!data?.isTrialActive;
   const hasBilling = !!data?.stripeCustomerId;
   const isActive = !!data?.billingActive;
 
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     fetchBillingData();
@@ -54,25 +47,10 @@ export default function BillingPanel() {
     }
   };
 
-  const activateTrialInBackground = () => {
-    timeoutRef.current = setTimeout(async () => {
-      try {
-        await fetch("/api/billing/activate-trial", { method: "POST" });
-        // Refresh data if user is already back on the page
-        fetchBillingData();
-      } catch (error) {
-        console.error("Background trial activation failed", error);
-      }
-    }, 5000); // 5 seconds delay
-  };
-
   const handleStartTrial = async () => {
     setActivating(true);
     try {
-      // 1. Schedule background activation (5 seconds later)
-      activateTrialInBackground();
-
-      // 2. Immediately redirect to Stripe Checkout
+      // Immediately redirect to Stripe Checkout
       const checkoutRes = await fetch("/api/stripe/create-checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -112,6 +90,15 @@ export default function BillingPanel() {
     }
   };
 
+  const displayPlanName = useMemo(() => {
+    if (!isActive) return "Free Plan";
+    const p = String(data?.plan || "").toLowerCase();
+    if (p === "starter") return "Starter Plan";
+    if (p === "business") return "Business Plan";
+    if (p === "professional" || p === "pro") return "Professional Plan";
+    return "Member Plan";
+  }, [isActive, data?.plan]);
+
   if (loading) {
     return (
       <Card className="border-gray-200">
@@ -132,16 +119,18 @@ export default function BillingPanel() {
           <div className="space-y-1">
             <p className="text-sm text-gray-500">Current Plan</p>
             <div className="flex items-center gap-2">
-              <span className="text-2xl font-bold text-gray-900 capitalize">
-                {currentPlan}
+              <span className="text-2xl font-bold text-gray-900">
+                {displayPlanName}
               </span>
               {isActive && (
-                <Badge className="bg-success-50 text-success-700">Active</Badge>
+                <Badge className={isTrialing ? "bg-brand-50 text-brand-700" : "bg-success-50 text-success-700"}>
+                  {isTrialing ? "Trialing" : "Active"}
+                </Badge>
               )}
             </div>
           </div>
 
-          {isTrialing && data?.daysRemaining !== null && (
+          {isActive && isTrialing && data?.daysRemaining !== null && (
             <div className="space-y-1">
               <p className="text-sm text-gray-500">Trial Period</p>
               <p className="text-2xl font-bold text-gray-900">

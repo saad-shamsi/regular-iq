@@ -22,20 +22,43 @@ interface UserData {
   fullName: string;
   email: string;
   role: string;
+  subscriptionPlan?: string | null;
+  subscriptionStatus?: string | null;
+  subscriptionActive?: boolean;
+  stripeSubscriptionId?: string | null;
+  trialEndsAt?: string | null;
 }
 
-interface BusinessData {
-  city: string;
-  state: string;
+function isProUser(user?: UserData | null) {
+  if (!user) return false;
+
+  const plan = String(user.subscriptionPlan || "").toLowerCase();
+  const status = String(user.subscriptionStatus || "").toLowerCase();
+
+  const hasRealSubscription =
+    Boolean(user.stripeSubscriptionId) ||
+    user.subscriptionActive === true ||
+    status === "active" ||
+    status === "trialing";
+
+  if (!hasRealSubscription) return false;
+
+  return ["starter", "business", "professional", "pro"].includes(plan);
 }
 
-interface AlertData {
-  _id: string;
-  type: string;
-}
+function formatPlanLabel(user?: UserData | null) {
+  if (!isProUser(user)) return null;
 
-interface TopbarProps {
-  onMenuClick: () => void;
+  const plan = String(user?.subscriptionPlan || "").toLowerCase();
+  const status = String(user?.subscriptionStatus || "").toLowerCase();
+
+  if (status === "trialing") return "TRIAL";
+  if (plan === "starter") return "STARTER";
+  if (plan === "business") return "BUSINESS";
+  if (plan === "professional") return "PRO";
+  if (plan === "pro") return "PRO";
+
+  return "PRO";
 }
 
 export default function Topbar({ onMenuClick }: TopbarProps) {
@@ -51,9 +74,9 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     async function fetchTopbarData() {
       try {
         const [userRes, businessRes, alertsRes] = await Promise.all([
-          fetch("/api/auth/me"),
-          fetch("/api/businesses"),
-          fetch("/api/alerts"),
+          fetch("/api/auth/me", { cache: "no-store" }),
+          fetch("/api/businesses", { cache: "no-store" }),
+          fetch("/api/alerts", { cache: "no-store" }),
         ]);
 
         if (userRes.ok) {
@@ -114,7 +137,9 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     }
   };
 
-  // Fallback display while loading or if no user
+  const isPro = isProUser(user);
+  const planLabel = formatPlanLabel(user);
+
   const displayName = loading ? "Loading..." : user?.fullName || "Guest";
   const displayEmail = loading ? "" : user?.email || "";
   const avatarFallback = loading
@@ -126,13 +151,14 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
         .toUpperCase()
         .slice(0, 2) || "U";
 
-  const locationLabel = business?.city && business?.state
-    ? `${business.city}, ${business.state}`
-    : "Location unavailable";
+  const locationLabel =
+    business?.city && business?.state
+      ? `${business.city}, ${business.state}`
+      : "Location unavailable";
 
   return (
-    <header className="sticky top-0 z-30 bg-white border-b border-gray-200 h-16">
-      <div className="flex items-center justify-between h-full px-4 sm:px-6">
+    <header className="sticky top-0 z-30 h-16 border-b border-gray-200 bg-white shadow-sm">
+      <div className="flex h-full items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-4">
           <Button
             variant="ghost"
@@ -141,15 +167,15 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             onClick={onMenuClick}
             aria-label="Open menu"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="h-5 w-5" />
           </Button>
-          <div className="hidden sm:flex items-center gap-2 px-2">
-            <MapPin className="w-4 h-4 text-gray-400" />
+          <div className="hidden items-center gap-2 px-2 sm:flex">
+            <MapPin className="h-4 w-4 text-gray-400" />
             <span className="text-sm text-gray-600">{locationLabel}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <Button
             variant="ghost"
             size="icon"
@@ -157,9 +183,9 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             onClick={() => router.push("/dashboard/alerts")}
             aria-label="Open alerts"
           >
-            <Bell className="w-5 h-5 text-gray-500" />
+            <Bell className="h-5 w-5 text-gray-500" />
             {activeAlertCount > 0 && (
-              <Badge className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-danger-600 text-white text-[10px] border-2 border-white flex items-center justify-center">
+              <Badge className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center border-2 border-white bg-danger-600 px-1 text-[10px] text-white">
                 {activeAlertCount > 99 ? "99+" : activeAlertCount}
               </Badge>
             )}
@@ -167,36 +193,84 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
 
           <DropdownMenu>
             <DropdownMenuTrigger
-              className={cn(buttonVariants({ variant: "ghost" }), "flex items-center gap-2 px-2")}
+              className={cn(
+                buttonVariants({ variant: "ghost" }),
+                "group flex items-center gap-3 px-2 transition-all hover:bg-slate-50",
+              )}
               id="user-menu-trigger"
             >
-              <Avatar className="w-8 h-8">
-                <AvatarFallback className="bg-brand-100 text-brand-700 text-sm font-semibold">
-                  {avatarFallback}
-                </AvatarFallback>
-              </Avatar>
-              <span className="hidden sm:block text-sm font-medium text-gray-700">
-                {displayName}
-              </span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <div className="px-2 py-1.5">
-                <p className="text-sm font-medium text-gray-900">{displayName}</p>
-                <p className="text-xs text-gray-500 truncate">{displayEmail}</p>
+              <div className="relative">
+                {isPro && (
+                  <div className="absolute -inset-1 animate-pulse rounded-full bg-gradient-to-tr from-cyan-400 via-fuchsia-500 to-amber-400 opacity-75 blur-[2px]" />
+                )}
+                <Avatar className="relative h-9 w-9 border-2 border-white shadow-sm">
+                  <AvatarFallback className="bg-gradient-to-br from-brand-100 to-brand-200 font-bold text-brand-700">
+                    {avatarFallback}
+                  </AvatarFallback>
+                </Avatar>
+                {isPro && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-white bg-emerald-500 shadow-sm">
+                    <span className="h-1 w-1 rounded-full bg-white" />
+                  </span>
+                )}
               </div>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
+
+              <div className="hidden text-left sm:block">
+                <p className="max-w-[120px] truncate text-sm font-bold text-slate-900">
+                  {displayName}
+                </p>
+                {planLabel && (
+                  <p className="text-[10px] font-black tracking-widest text-brand-600 opacity-80">
+                    {planLabel} MEMBER
+                  </p>
+                )}
+              </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56 rounded-2xl p-2">
+              <div className="px-3 py-3">
+                <div className="flex items-center gap-3">
+                  <Avatar className="h-10 w-10">
+                    <AvatarFallback className="bg-brand-50 text-lg font-black text-brand-700">
+                      {avatarFallback}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {displayName}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">
+                      {displayEmail}
+                    </p>
+                  </div>
+                </div>
+                {isPro && (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-violet-600 p-2.5 text-white shadow-lg">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20">
+                      <span className="text-[10px] font-black">PRO</span>
+                    </div>
+                    <p className="text-[11px] font-bold">Premium subscription active</p>
+                  </div>
+                )}
+              </div>
+              <DropdownMenuSeparator className="my-2" />
+              <DropdownMenuItem
+                asChild
+                className="rounded-xl cursor-pointer py-2.5"
+              >
                 <Link href="/dashboard/settings/profile">Profile Settings</Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/dashboard/settings/billing">Billing</Link>
+              <DropdownMenuItem
+                asChild
+                className="rounded-xl cursor-pointer py-2.5"
+              >
+                <Link href="/dashboard/settings/billing">Billing & Plan</Link>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              <DropdownMenuSeparator className="my-2" />
               <DropdownMenuItem
                 onClick={handleLogout}
-                className="text-danger-600 cursor-pointer"
+                className="rounded-xl cursor-pointer py-2.5 font-semibold text-danger-600 hover:bg-danger-50"
               >
-                <LogOut className="w-4 h-4 mr-2" />
+                <LogOut className="mr-2 h-4 w-4" />
                 Log out
               </DropdownMenuItem>
             </DropdownMenuContent>

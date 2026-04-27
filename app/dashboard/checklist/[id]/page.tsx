@@ -18,27 +18,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import DocumentUploadModal from "@/components/documents/DocumentUploadModal";
 import DocumentViewer from "@/components/ui/DocumentViewer";
-
-interface RegulationDetail {
-  _id: string;
-  title: string;
-  description: string;
-  category: string;
-  jurisdiction: string;
-  status: string;
-  expiryDate?: string;
-  documentId?: string | null;
-}
-
-interface LinkedDocument {
-  _id: string;
-  name: string;
-  fileName: string;
-  mimeType: string;
-  uploadedAt: string;
-  size: number;
-}
 
 export default function RegulationDetailPage() {
   const params = useParams();
@@ -46,9 +27,8 @@ export default function RegulationDetailPage() {
   const [linkedDocument, setLinkedDocument] = useState<LinkedDocument | null>(null);
   const [viewerDocumentId, setViewerDocumentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadRegulation = useCallback(async () => {
     setLoading(true);
@@ -89,37 +69,10 @@ export default function RegulationDetailPage() {
     loadRegulation();
   }, [loadRegulation]);
 
-  const handleFileUpload = async (file: File) => {
-    if (!regulation) return;
-
-    setUploading(true);
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("entityType", "business");
-    formData.append("entityId", regulation._id);
-    formData.append("documentType", "compliance");
-
-    try {
-      const res = await fetch("/api/documents/upload", {
-        method: "POST",
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      const data = await res.json();
-
-      await fetch(`/api/regulations/${regulation._id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ documentId: data.document._id, status: "active" }),
-      });
-
-      toast.success("Document uploaded");
-      await loadRegulation();
-    } catch {
-      toast.error("Upload failed");
-    } finally {
-      setUploading(false);
-    }
+  const handleUploadSuccess = async () => {
+    setUploadModalOpen(false);
+    toast.success("Document verified and updated");
+    await loadRegulation();
   };
 
   const handleDeleteDocument = async () => {
@@ -206,7 +159,6 @@ export default function RegulationDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Document Upload Section */}
       <Card className="border-gray-200">
         <CardContent className="p-6">
           <h2 className="font-semibold text-gray-900 mb-3">Linked Document</h2>
@@ -260,27 +212,25 @@ export default function RegulationDetailPage() {
               <FileText className="w-8 h-8 text-gray-300 mx-auto mb-3" />
               <p className="text-sm text-gray-500 mb-3">No document uploaded yet</p>
               <Button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
+                onClick={() => setUploadModalOpen(true)}
                 className="bg-brand-600 hover:bg-brand-700 text-white"
               >
-                {uploading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}
+                <Upload className="w-4 h-4 mr-2" />
                 Upload Document
               </Button>
-              <input
-                type="file"
-                ref={fileInputRef}
-                className="hidden"
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleFileUpload(file);
-                }}
-              />
             </div>
           )}
         </CardContent>
       </Card>
+
+      <DocumentUploadModal
+        open={uploadModalOpen}
+        onOpenChange={setUploadModalOpen}
+        complianceItemId={regulation._id}
+        expectedDocType={regulation.title}
+        businessNameHint=""
+        onSuccess={handleUploadSuccess}
+      />
 
       <DocumentViewer
         open={!!viewerDocumentId}

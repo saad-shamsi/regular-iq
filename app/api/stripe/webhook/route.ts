@@ -1,36 +1,158 @@
+// app/api/stripe/sync-subscription/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
+
+import { getServerSession } from "@/lib/session";
 import dbConnect from "@/lib/mongodb";
+import User from "@/lib/models/User";
 import Business from "@/lib/models/Business";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!;
+export const dynamic = "force-dynamic";
+
+type PlanKey = "starter" | "business" | "professional";
+
+function getStripeClient() {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+
+  if (!secretKey) {
+    throw new Error("STRIPE_SECRET_KEY is not configured");
+  }
+
+  return new Stripe(secretKey);
+}
+
+function getPlanFromPriceId(priceId?: string | null): PlanKey {
+  if (priceId && priceId === process.env.STRIPE_PRICE_BUSINESS) {
+    return "business";
+  }
+
+  if (priceId && priceId === process.env.STRIPE_PRICE_PROFESSIONAL) {
+    return "professional";
+  }
+
+  return "starter";
+}
+
+function normalizeSubscriptionStatus(status?: string | null) {
+  if (!status) return "active";
+
+  if (["active", "trialing"].includes(status)) return status;
+  if (status === "past_due") return "past_due";
+  if (status === "canceled") return "canceled";
+  if (status === "unpaid") return "unpaid";
+
+  return status;
+}
 
 export async function POST(req: NextRequest) {
-  const body = await req.text();
-  const sig = req.headers.get("stripe-signature")!;
-
-  let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(body, sig, webhookSecret);
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err);
-    return NextResponse.json({ error: "Webhook signature failed" }, { status: 400 });
-  }
+    const session = await getServerSession();
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session;
-    if (session.mode === "subscription" && session.client_reference_id) {
-      await dbConnect();
-      await Business.findByIdAndUpdate(session.client_reference_id, {
-        stripeCustomerId: session.customer,
-        stripeSubscriptionId: session.subscription,
-        plan: "starter",
-        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-        onboardingCompleted: true,
-      });
+    if (!session?.userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-  }
 
-  return NextResponse.json({ received: true });
+    const { sessionId } = await req.json();
+
+    if (!sessionId) {
+      return NextResponse.json(
+        { error: "Missing session ID" },
+        { status: 400 },
+      );
+    }
+
+    const stripe = getStripeClient();
+
+    await dbConnect();
+
+    const user = await User.findById(session.userId);
+
+    if (!user?.businessId) {
+      return NextResponse.json(
+        { error: "Business not found" },
+        { status: 404 },
+      );
+    }
+
+    const checkoutSession = await stripe.checkout.sessions.retrieve(sessionId, {
+      expand: ["subscription", "line_items.data.price"],
+    });
+
+    if (!checkoutSession || checkoutSession.status !== "complete") {
+      return NextResponse.json(
+        {
+          error: "Checkout session is not complete",
+          status: checkoutSession?.status,
+        },
+        { status: 400 },
+      );
+    }
+
+    const subscription =
+      typeof checkoutSession.subscription === "object"
+        ? checkoutSession.subscription
+        : checkoutSession.subscription
+          ? await stripe.subscriptions.retrieve(
+              String(checkoutSession.subscription),
+            )
+          : null;
+
+    const lineItemPriceId =
+      checkoutSession.line_items?.data?.[0]?.price?.id ||
+      subscription?.items?.data?.[0]?.price?.id ||
+      null;
+
+    const plan =
+      (checkoutSession.metadata?.plan as PlanKey | undefined) ||
+      getPlanFromPriceId(lineItemPriceId);
+
+    const subscriptionStatus = normalizeSubscriptionStatus(
+      subscription?.status,
+    );
+
+    await Promise.all([
+      Business.findByIdAndUpdate(user.businessId, {
+        $set: {
+          stripeCustomerId: checkoutSession.customer || null,
+          stripeSubscriptionId:
+            subscription?.id || checkoutSession.subscription || null,
+          plan,
+          subscriptionStatus,
+          trialEndsAt: subscription?.trial_end
+            ? new Date(subscription.trial_end * 1000)
+            : null,
+        },
+      }),
+
+      User.findByIdAndUpdate(user._id, {
+        $set: {
+          stripeCustomerId: checkoutSession.customer || null,
+          stripeSubscriptionId:
+            subscription?.id || checkoutSession.subscription || null,
+          subscriptionPlan: plan,
+          subscriptionStatus,
+          subscriptionActive: ["active", "trialing"].includes(
+            String(subscriptionStatus),
+          ),
+          stripeCheckoutSessionId: checkoutSession.id,
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      success: true,
+      plan,
+      subscriptionStatus,
+    });
+  } catch (error) {
+    console.error("[Stripe Sync] Error:", error);
+
+    return NextResponse.json(
+      {
+        error: error instanceof Error ? error.message : "Internal server error",
+      },
+      { status: 500 },
+    );
+  }
 }

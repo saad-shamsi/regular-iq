@@ -1,9 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import PublicNavbar, {
+  type PublicUserData,
+  hasActiveTrialOrSubscription,
+} from "@/components/layout/PublicNavbar";
 import {
   Shield,
   Clock,
@@ -11,7 +16,6 @@ import {
   Bell,
   CheckCircle2,
   ArrowRight,
-  Star,
   Zap,
   TrendingUp,
   ChevronDown,
@@ -19,8 +23,8 @@ import {
   BarChart3,
   Users,
   Building2,
+  LayoutDashboard,
 } from "lucide-react";
-import { useState } from "react";
 
 const features = [
   {
@@ -159,56 +163,36 @@ export default function HomePage() {
   const [employees, setEmployees] = useState(15);
   const estimatedSavings = employees * 320;
 
+  const [authState, setAuthState] = useState<{
+    user: PublicUserData | null;
+    loading: boolean;
+    isLoggedIn: boolean;
+    isPro: boolean;
+    hasActiveTrialOrSubscription: boolean;
+  }>({
+    user: null,
+    loading: true,
+    isLoggedIn: false,
+    isPro: false,
+    hasActiveTrialOrSubscription: false,
+  });
+
+  const handleAuthStateChange = useCallback((nextState: typeof authState) => {
+    setAuthState(nextState);
+  }, []);
+
+  const isLoggedIn = authState.isLoggedIn;
+  const hideTrialAndPricing = authState.hasActiveTrialOrSubscription;
+
+  const primaryCtaHref = isLoggedIn ? "/dashboard" : "/signup";
+  const primaryCtaLabel = isLoggedIn
+    ? "Go to My Dashboard"
+    : "Get Started Free";
+
   return (
     <div className="min-h-screen bg-white">
       {/* Navigation */}
-      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-brand-600 rounded-lg flex items-center justify-center">
-                <Shield className="w-5 h-5 text-white" />
-              </div>
-              <span className="text-xl font-bold text-gray-900">RegularIQ</span>
-            </Link>
-            <div className="hidden md:flex items-center gap-8">
-              <Link
-                href="/pricing"
-                className="text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
-              >
-                Pricing
-              </Link>
-              <Link
-                href="/about"
-                className="text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
-              >
-                About
-              </Link>
-              <Link
-                href="/blog"
-                className="text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
-              >
-                Blog
-              </Link>
-            </div>
-            <div className="flex items-center gap-3">
-              <Link href="/login">
-                <Button variant="ghost" size="sm">
-                  Log in
-                </Button>
-              </Link>
-              <Link href="/signup">
-                <Button
-                  size="sm"
-                  className="bg-brand-600 hover:bg-brand-700 text-white"
-                >
-                  Start Free Trial
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </nav>
+      <PublicNavbar onAuthStateChange={handleAuthStateChange} />
 
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-20 pb-32">
@@ -228,33 +212,48 @@ export default function HomePage() {
             <span className="text-brand-600">compliance deadline</span> again
           </h1>
           <p className="mt-6 text-lg sm:text-xl text-gray-600 max-w-2xl mx-auto leading-relaxed">
-            RegularIQ gives small businesses a personalised compliance checklist,
-            automated deadline alerts, and a document vault — so you can focus on
-            running your business, not chasing paperwork.
+            RegularIQ gives small businesses a personalised compliance
+            checklist, automated deadline alerts, and a document vault — so you
+            can focus on running your business, not chasing paperwork.
           </p>
-          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/signup">
+          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Link href={primaryCtaHref}>
               <Button
                 size="lg"
-                className="bg-brand-600 hover:bg-brand-700 text-white px-8 h-12 text-base font-semibold shadow-lg shadow-brand-600/25"
+                className="h-12 bg-brand-600 px-8 text-base font-semibold text-white shadow-lg shadow-brand-600/25 hover:bg-brand-700"
               >
-                Get Started Free
-                <ArrowRight className="w-4 h-4 ml-2" />
+                {isLoggedIn ? (
+                  <LayoutDashboard className="mr-2 h-4 w-4" />
+                ) : null}
+                {primaryCtaLabel}
+                <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </Link>
-            <Link href="/pricing">
-              <Button
-                variant="outline"
-                size="lg"
-                className="h-12 text-base px-8"
-              >
-                View Pricing
-              </Button>
-            </Link>
+
+            {!hideTrialAndPricing && (
+              <Link href="/#pricing">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="h-12 px-8 text-base"
+                >
+                  View Pricing
+                </Button>
+              </Link>
+            )}
           </div>
-          <p className="mt-4 text-sm text-gray-500">
-            No credit card required · 14-day free trial · Cancel anytime
-          </p>
+
+          {!hideTrialAndPricing && (
+            <p className="mt-4 text-sm text-gray-500">
+              No credit card required · 14-day free trial · Cancel anytime
+            </p>
+          )}
+
+          {hideTrialAndPricing && (
+            <p className="mt-4 text-sm font-medium text-brand-700">
+              Your workspace is active. Continue from your dashboard.
+            </p>
+          )}
         </div>
       </section>
 
@@ -394,7 +393,8 @@ export default function HomePage() {
               htmlFor="employee-slider"
               className="block text-sm font-medium text-gray-300 mb-4"
             >
-              Number of employees: <span className="text-white font-bold text-lg">{employees}</span>
+              Number of employees:{" "}
+              <span className="text-white font-bold text-lg">{employees}</span>
             </label>
             <input
               id="employee-slider"
@@ -417,77 +417,88 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Pricing */}
-      <section id="pricing" className="py-24 bg-gray-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
-            <Badge
-              variant="secondary"
-              className="mb-4 text-brand-700 bg-brand-50"
-            >
-              Pricing
-            </Badge>
-            <h2 className="text-3xl sm:text-4xl font-bold text-gray-900">
-              Simple, transparent pricing
-            </h2>
-            <p className="mt-4 text-lg text-gray-600">
-              Start free for 14 days. No credit card required.
-            </p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-            {pricingPlans.map((plan) => (
-              <Card
-                key={plan.name}
-                className={`relative overflow-hidden transition-all duration-300 hover:shadow-xl ${
-                  plan.popular
-                    ? "border-2 border-brand-600 shadow-lg scale-105"
-                    : "border-gray-200 hover:-translate-y-1"
-                }`}
-              >
-                {plan.popular && (
-                  <div className="absolute top-0 left-0 right-0 bg-brand-600 text-white text-center text-xs font-semibold py-1.5">
-                    MOST POPULAR
-                  </div>
-                )}
-                <CardContent className={`p-8 ${plan.popular ? "pt-12" : ""}`}>
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    {plan.name}
-                  </h3>
-                  <p className="text-sm text-gray-500 mt-1">
-                    {plan.description}
-                  </p>
-                  <div className="mt-6 flex items-baseline gap-1">
-                    <span className="text-4xl font-extrabold text-gray-900">
-                      ${plan.price}
-                    </span>
-                    <span className="text-gray-500">{plan.period}</span>
-                  </div>
-                  <Link href="/signup" className="block mt-6">
-                    <Button
-                      className={`w-full ${
-                        plan.popular
-                          ? "bg-brand-600 hover:bg-brand-700 text-white"
-                          : ""
-                      }`}
-                      variant={plan.popular ? "default" : "outline"}
+      {!hideTrialAndPricing && (
+        <>
+          {/* Pricing */}
+          <section id="pricing" className="bg-gray-50 py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="mb-16 text-center">
+                <Badge
+                  variant="secondary"
+                  className="mb-4 bg-brand-50 text-brand-700"
+                >
+                  Pricing
+                </Badge>
+                <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">
+                  Simple, transparent pricing
+                </h2>
+                <p className="mt-4 text-lg text-gray-600">
+                  Start free for 14 days. No credit card required.
+                </p>
+              </div>
+              <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-3">
+                {pricingPlans.map((plan) => (
+                  <Card
+                    key={plan.name}
+                    className={`relative overflow-hidden transition-all duration-300 hover:shadow-xl ${
+                      plan.popular
+                        ? "scale-105 border-2 border-brand-600 shadow-lg"
+                        : "border-gray-200 hover:-translate-y-1"
+                    }`}
+                  >
+                    {plan.popular && (
+                      <div className="absolute left-0 right-0 top-0 bg-brand-600 py-1.5 text-center text-xs font-semibold text-white">
+                        MOST POPULAR
+                      </div>
+                    )}
+                    <CardContent
+                      className={`p-8 ${plan.popular ? "pt-12" : ""}`}
                     >
-                      {plan.cta}
-                    </Button>
-                  </Link>
-                  <ul className="mt-8 space-y-3">
-                    {plan.features.map((feature) => (
-                      <li key={feature} className="flex items-start gap-3">
-                        <CheckCircle2 className="w-4 h-4 text-success-600 mt-0.5 flex-shrink-0" />
-                        <span className="text-sm text-gray-600">{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
+                      <h3 className="text-lg font-semibold text-gray-900">
+                        {plan.name}
+                      </h3>
+                      <p className="mt-1 text-sm text-gray-500">
+                        {plan.description}
+                      </p>
+                      <div className="mt-6 flex items-baseline gap-1">
+                        <span className="text-4xl font-extrabold text-gray-900">
+                          ${plan.price}
+                        </span>
+                        <span className="text-gray-500">{plan.period}</span>
+                      </div>
+                      <Link
+                        href={isLoggedIn ? "/dashboard" : "/signup"}
+                        className="mt-6 block"
+                      >
+                        <Button
+                          className={`w-full ${
+                            plan.popular
+                              ? "bg-brand-600 text-white hover:bg-brand-700"
+                              : ""
+                          }`}
+                          variant={plan.popular ? "default" : "outline"}
+                        >
+                          {isLoggedIn ? "Go to Dashboard" : plan.cta}
+                        </Button>
+                      </Link>
+                      <ul className="mt-8 space-y-3">
+                        {plan.features.map((feature) => (
+                          <li key={feature} className="flex items-start gap-3">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-success-600" />
+                            <span className="text-sm text-gray-600">
+                              {feature}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          </section>
+        </>
+      )}
 
       {/* FAQ */}
       <section id="faq" className="py-24 bg-white">
@@ -510,9 +521,7 @@ export default function HomePage() {
                 className="border border-gray-200 rounded-lg overflow-hidden"
               >
                 <button
-                  onClick={() =>
-                    setOpenFaq(openFaq === index ? null : index)
-                  }
+                  onClick={() => setOpenFaq(openFaq === index ? null : index)}
                   className="w-full flex items-center justify-between p-5 text-left hover:bg-gray-50 transition-colors"
                   aria-expanded={openFaq === index}
                   id={`faq-button-${index}`}
@@ -548,13 +557,13 @@ export default function HomePage() {
             RegularIQ. Set up in under 5 minutes.
           </p>
           <div className="mt-10">
-            <Link href="/signup">
+            <Link href={primaryCtaHref}>
               <Button
                 size="lg"
-                className="bg-white text-brand-700 hover:bg-gray-100 px-8 h-12 text-base font-semibold"
+                className="h-12 bg-white px-8 text-base font-semibold text-brand-700 hover:bg-gray-100"
               >
-                Start Your Free Trial
-                <ArrowRight className="w-4 h-4 ml-2" />
+                {isLoggedIn ? "Go to My Dashboard" : "Start Your Free Trial"}
+                <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </Link>
           </div>
@@ -580,14 +589,16 @@ export default function HomePage() {
             <div>
               <h4 className="text-sm font-semibold text-white mb-4">Product</h4>
               <ul className="space-y-2.5">
-                <li>
-                  <Link
-                    href="/pricing"
-                    className="text-sm text-gray-400 hover:text-white transition-colors"
-                  >
-                    Pricing
-                  </Link>
-                </li>
+                {!hideTrialAndPricing && (
+                  <li>
+                    <Link
+                      href="/#pricing"
+                      className="text-sm text-gray-400 transition-colors hover:text-white"
+                    >
+                      Pricing
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <Link
                     href="/#features"

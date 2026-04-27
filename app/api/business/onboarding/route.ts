@@ -4,7 +4,7 @@ import dbConnect from "@/lib/mongodb";
 import User from "@/lib/models/User";
 import Business from "@/lib/models/Business";
 import BusinessComplianceItem from "@/lib/models/BusinessComplianceItem";
-import complianceRules from "@/lib/compliance-rules.json";
+import { generateComplianceChecklist, BusinessProfile } from "@/lib/compliance-engine";
 import { usStates } from "@/lib/us-states";
 
 const VALID_EMPLOYEE_COUNTS = new Set(["1_5", "6_20", "21_50", "50_plus"]);
@@ -12,19 +12,15 @@ const VALID_EMPLOYEE_COUNTS = new Set(["1_5", "6_20", "21_50", "50_plus"]);
 function normalizeStateToFullName(value: string) {
   const v = (value || "").trim();
   if (!v) return "";
-
   const byName = usStates.find((s) => s.name.toLowerCase() === v.toLowerCase());
   if (byName) return byName.name;
-
   const byCode = usStates.find((s) => s.code.toLowerCase() === v.toLowerCase());
   if (byCode) return byCode.name;
-
   return v;
 }
 
 export async function POST(req: NextRequest) {
   try {
-    console.log("[API][business/onboarding] POST start");
     const session = await getServerSession();
     if (!session?.userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -37,10 +33,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    console.log("[API][business/onboarding] payload received", body);
 
+    // Normalize & validate inputs
     const businessName = typeof body.businessName === "string" ? body.businessName.trim() : "";
-    const businessType = typeof body.businessType === "string" ? body.businessType : "restaurant";
     const restaurantSubtype = typeof body.restaurantSubtype === "string" ? body.restaurantSubtype.trim() : "";
     const address = typeof body.address === "string" ? body.address.trim() : "";
     const city = typeof body.city === "string" ? body.city.trim() : "";
@@ -50,128 +45,136 @@ export async function POST(req: NextRequest) {
     const servesAlcohol = Boolean(body.servesAlcohol);
     const hasDelivery = Boolean(body.hasDelivery);
     const hasDineIn = body.hasDineIn !== undefined ? Boolean(body.hasDineIn) : true;
+    const hasCatering = Boolean(body.hasCatering);
+    const hasOutdoorSeating = Boolean(body.hasOutdoorSeating);
+    const hasDriveThrough = Boolean(body.hasDriveThrough);
+    const hasUnder18Workers = Boolean(body.hasUnder18Workers);
+    const is24Hours = Boolean(body.is24Hours);
+    const seatingCapacity = typeof body.seatingCapacity === "number" ? body.seatingCapacity : null;
+    const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : null;
+    const existingDocuments: string[] = Array.isArray(body.existingDocuments) ? body.existingDocuments : [];
+    const alertChannel = ["email", "sms", "both"].includes(body.alertChannel) ? body.alertChannel : "email";
+    const alertDays: number[] = Array.isArray(body.alertDays) ? body.alertDays.filter((d: any) => typeof d === "number") : [90, 60, 30, 14, 7, 1];
 
-    console.log("[API][business/onboarding] normalized fields", {
-      businessName,
-      businessType,
+    // Branches
+    const branches = Array.isArray(body.branches)
+      ? body.branches.map((b: any) => ({
+          name: (b.name || "").trim(),
+          address: (b.address || "").trim(),
+          city: (b.city || "").trim(),
+          state: normalizeStateToFullName(b.state || ""),
+          postalCode: (b.postalCode || "").trim(),
+        })).filter((b: any) => b.name)
+      : [];
+
+    // Validation
+    if (!businessName) return NextResponse.json({ error: "Business name is required" }, { status: 400 });
+    if (!restaurantSubtype) return NextResponse.json({ error: "Restaurant category is required" }, { status: 400 });
+    if (!address || !city || !state || !postalCode) return NextResponse.json({ error: "Complete location is required" }, { status: 400 });
+    if (!state) return NextResponse.json({ error: "State is required" }, { status: 400 });
+
+    // Build profile for compliance engine
+    const profile: BusinessProfile = {
       restaurantSubtype,
-      address,
-      city,
       state,
-      postalCode,
+      city,
       employeeCount,
       servesAlcohol,
       hasDelivery,
       hasDineIn,
-    });
-
-    if (!businessName) {
-      return NextResponse.json({ error: "Business name is required" }, { status: 400 });
-    }
-    if (!restaurantSubtype) {
-      return NextResponse.json({ error: "Restaurant category is required" }, { status: 400 });
-    }
-    if (!address || !city || !state || !postalCode) {
-      return NextResponse.json({ error: "Complete location information is required" }, { status: 400 });
-    }
-
-    const stateConfig = (complianceRules as any)[state];
-    if (!stateConfig) {
-      console.error("[API][business/onboarding] compliance config missing for state", state);
-      return NextResponse.json({ error: `Compliance configuration missing for state: ${state}` }, { status: 400 });
-    }
-
-    const updatePayload = {
-      name: businessName,
-      businessType,
-      restaurantSubtype,
-      address,
-      city,
-      state,
-      postalCode,
-      employeeCount,
-      servesAlcohol,
-      hasDelivery,
-      hasDineIn,
-      onboardingCompleted: true,
-      onboardingStep: 4,
+      hasCatering,
+      hasOutdoorSeating,
+      hasDriveThrough,
+      hasUnder18Workers,
+      is24Hours,
+      seatingCapacity,
     };
-    console.log("[API][business/onboarding] update payload", updatePayload);
 
+    // Update business
     const business = await Business.findByIdAndUpdate(
       user.businessId,
       {
-        $set: updatePayload,
+        $set: {
+          name: businessName,
+          businessType: "restaurant",
+          restaurantSubtype,
+          address,
+          city,
+          state,
+          postalCode,
+          country: "US",
+          employeeCount,
+          servesAlcohol,
+          hasDelivery,
+          hasDineIn,
+          hasCatering,
+          hasOutdoorSeating,
+          hasDriveThrough,
+          hasUnder18Workers,
+          is24Hours,
+          seatingCapacity,
+          phoneNumber,
+          branches,
+          isHQ: true,
+          onboardingCompleted: true,
+          onboardingStep: 6,
+          onboardingData: { existingDocuments, alertChannel },
+          alertPreferences: {
+            emailEnabled: alertChannel === "email" || alertChannel === "both",
+            smsEnabled: alertChannel === "sms" || alertChannel === "both",
+            alertDays,
+          },
+        },
       },
       { new: true, runValidators: true }
     );
 
-    if (!business) {
-      console.error("[API][business/onboarding] business update returned null");
-      return NextResponse.json({ error: "Business update failed" }, { status: 500 });
-    }
+    if (!business) return NextResponse.json({ error: "Business update failed" }, { status: 500 });
 
-    console.log("[API][business/onboarding] business updated", {
-      id: String(business._id),
-      name: business.name,
-      state: business.state,
-      restaurantSubtype: business.restaurantSubtype,
-      address: business.address,
-      city: business.city,
-      postalCode: business.postalCode,
-      employeeCount: business.employeeCount,
-      servesAlcohol: business.servesAlcohol,
-      hasDelivery: business.hasDelivery,
-      hasDineIn: business.hasDineIn,
+    // Generate compliance checklist
+    const checklistItems = generateComplianceChecklist(profile);
+
+    // Delete old items for this business (fresh re-generation)
+    await BusinessComplianceItem.deleteMany({ businessId: business._id });
+
+    // Create all checklist items
+    const itemsToCreate = checklistItems.map((item) => {
+      const isSelfReported = existingDocuments.includes(item.key) || existingDocuments.includes(item.title);
+      return {
+        businessId: business._id,
+        title: item.title,
+        description: item.description,
+        category: item.category,
+        jurisdiction: item.jurisdiction,
+        status: isSelfReported ? "self_reported" : "pending",
+        isMandatory: item.isMandatory,
+        isSelfReported,
+        renewalPeriod: item.renewalPeriod,
+        guideUrl: item.guideUrl,
+        guideCost: item.guideCost,
+        guideProcess: item.guideProcess,
+        penaltyInfo: item.penaltyInfo,
+        completedAt: isSelfReported ? new Date() : null,
+      };
     });
 
-    const stateRules = stateConfig.business_permits || [];
-    const federalRules = [
-      {
-        title: "Employer Identification Number (EIN)",
-        summary: "Federal tax ID required for all businesses with employees.",
-        category: "tax",
-        jurisdiction: "federal",
-        renewalPeriod: null,
-      },
-      {
-        title: "Fair Labor Standards Act (FLSA) Compliance",
-        summary: "Federal law establishing minimum wage, overtime pay, and child labor standards.",
-        category: "labour",
-        jurisdiction: "federal",
-        renewalPeriod: null,
-      },
-    ];
+    await BusinessComplianceItem.insertMany(itemsToCreate);
 
-    const allRules = [...federalRules, ...stateRules];
+    // Calculate initial compliance score
+    const totalItems = itemsToCreate.length;
+    const completedItems = itemsToCreate.filter(i => i.isSelfReported || i.status === "completed").length;
+    const complianceScore = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
 
-    for (const rule of allRules) {
-      let applies = true;
-      if (rule.appliesIf) {
-        if (rule.appliesIf.servesAlcohol !== undefined && rule.appliesIf.servesAlcohol !== servesAlcohol) {
-          applies = false;
-        }
-        if (rule.appliesIf.restaurantSubtype && !rule.appliesIf.restaurantSubtype.includes(restaurantSubtype)) {
-          applies = false;
-        }
-        if (rule.appliesIf.employeeCountMin) {
-          const count = parseInt(employeeCount?.split("_")[0] || "0");
-          if (count < rule.appliesIf.employeeCountMin) applies = false;
-        }
-      }
-      if (applies) {
-        await BusinessComplianceItem.create({
-          businessId: business._id,
-          title: rule.title,
-          description: rule.summary,
-          category: rule.category,
-          jurisdiction: rule.jurisdiction,
-          status: "pending",
-        });
-      }
-    }
+    await Business.findByIdAndUpdate(business._id, { $set: { complianceScore } });
 
-    return NextResponse.json({ success: true, businessId: String(business._id) });
+    return NextResponse.json({
+      success: true,
+      businessId: String(business._id),
+      complianceScore,
+      totalItems,
+      mandatoryItems: itemsToCreate.filter(i => i.isMandatory).length,
+      completedItems,
+    });
   } catch (error) {
     console.error("Onboarding error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

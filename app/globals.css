@@ -1,5 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-@import "tw-animate-css";
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -127,4 +127,21 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+}
+
+@keyframes overdue-shake {
+  0% { transform: translateX(0) translateY(0); }
+  18% { transform: translateX(-2px) translateY(0); }
+  36% { transform: translateX(2px) translateY(-1px); }
+  54% { transform: translateX(-1px) translateY(1px); }
+  72% { transform: translateX(1px) translateY(0); }
+  100% { transform: translateX(0) translateY(0); }
+}
+
+.animate-overdue-shake {
+  animation: overdue-shake 0.42s ease-in-out both;
+}
+
+.overdue-card-hover:hover {
+  animation: overdue-shake 0.42s ease-in-out both;
 }
